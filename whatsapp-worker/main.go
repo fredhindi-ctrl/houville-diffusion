@@ -14,6 +14,11 @@ import (
 
 const pollInterval = 5 * time.Minute
 
+// Au-delà de cette durée sans connexion WhatsApp, le worker s'arrête pour qu'AlwaysData le
+// relance (au prochain appel /health d'UptimeRobot) : un redémarrage repart de zéro et
+// récupère la version WhatsApp Web à jour. Évite de rester bloqué des jours comme le 08/12/2026.
+const maxDisconnected = 20 * time.Minute
+
 func main() {
 	ctx := context.Background()
 
@@ -38,12 +43,19 @@ func main() {
 
 	startHealthServer(sb)
 
+	disconnectedSince := time.Now()
 	poll := func() {
 		lastPollAt.Store(time.Now().Unix())
 		if !isWhatsAppConnected() {
+			if time.Since(disconnectedSince) > maxDisconnected {
+				fmt.Println("WhatsApp déconnecté depuis plus de 20 min : arrêt du worker pour redémarrage.")
+				client.Disconnect()
+				os.Exit(1)
+			}
 			fmt.Println("Polling ignoré : WhatsApp non connecté pour l'instant.")
 			return
 		}
+		disconnectedSince = time.Now()
 		if groupJID == "" {
 			fmt.Println("Polling ignoré : WHATSAPP_GROUP_JID pas encore configuré.")
 			return
